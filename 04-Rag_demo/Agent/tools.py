@@ -1,11 +1,13 @@
 import os
+from typing import Tuple
+
 import requests
 import time
 from urllib.parse import urlsplit
 from langchain_core.tools import tool
 from requests import HTTPError
 from serpapi import SerpApiClient
-
+from langgraph.prebuilt import ToolRuntime
 from retriever import Retriever
 
 @tool
@@ -223,3 +225,53 @@ def read_url(url:str):
             raise HTTPError(status_code)
         else:
             raise HTTPError(e)
+
+
+
+@tool
+def search_original(query:str, *,get_k:int=5,runtime:ToolRuntime):
+    """
+    搜索当前会话的完整聊天原文。
+    :param query: 需要查找的内容
+    :param get_k: 期望返回的原文数目
+    :param runtime: 留空
+    :return: 最多get_k个相关的(human,ai)消息对
+    """
+    if get_k < 1:
+        return []
+    thread_id=runtime.config["configurable"]["thread_id"]
+    messages=runtime.state["messages"]
+    results=[]
+    check=set()
+    for i,msg in enumerate(messages):
+        if msg.type=="tool":
+            continue
+        content = msg.content
+        if isinstance(content, str):
+            text = content
+        else:
+            text = "\n".join(
+                block if isinstance(block, str) else block.get("text", "")
+                for block in content
+                if isinstance(block, str)
+                or isinstance(block, dict) and block.get("type") == "text"
+            )
+
+        if query in text:
+            if msg.type=="human" and id(msg) not in check:
+                reply=next((m
+                    for m in messages[i+1:] if m.type=="ai" and m.content and id(m) not in check),None)
+                if reply is not None:
+                    check.add(id(reply))
+                    check.add(id(msg))
+                    results.append((msg.content,reply.content))
+            elif msg.type=="ai" and id(msg) not in check:
+                reply=next((m
+                    for m in reversed(messages[:i]) if m.type=="human" and m.content and id(m) not in check),None)
+                if reply is not None:
+                    check.add(id(reply))
+                    check.add(id(msg))
+                    results.append((reply.content,msg.content))
+        if len(results) >= get_k:
+            break
+    return results

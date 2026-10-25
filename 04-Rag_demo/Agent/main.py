@@ -1,4 +1,3 @@
-import re
 from ast import literal_eval
 from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
@@ -13,7 +12,9 @@ from typing import Literal
 from uuid import uuid4
 from Agent.memory_service import MemorySemantic,create_memory
 from Agent.memory_agent import memory_agent
-from Agent.tools import calc,get_weather,build_memory_tools,get_time,google_search,gemini_google_search,read_url
+from Agent.State import State
+from Agent.context import ContextBudgetError, prepare_context, response_text
+from Agent.tools import calc,get_weather,build_memory_tools,get_time,google_search,gemini_google_search,read_url,search_original
 from retriever import Retriever
 
 load_dotenv()
@@ -38,11 +39,11 @@ if __name__ == "__main__":
     thread_id = str(uuid4())
     config={
         # 父、子 Agent 共用同一检索器，串行执行工具避免修改与删除相互覆盖。
+        "max_concurrency": 1,
         "configurable": {
             "thread_id": thread_id,
         }
     }
-
     main_model = ChatOpenAI(model=os.getenv("LLM_MODEL"),
                        api_key=os.getenv("LLM_API_KEY"),
                        base_url=os.getenv("BASE_URL"), timeout=30,max_retries=0)
@@ -52,18 +53,34 @@ if __name__ == "__main__":
                            base_url=os.getenv("SMALL_BASE_URL"))
     retriever = Retriever(path="../data/memories.json")
     add_memory,memory_operation=memory_agent(ret=retriever,model=main_model,config=config)
-    tools=[calc,get_weather,memory_operation,get_time,google_search,gemini_google_search,read_url]
+    tools=[calc,get_weather,memory_operation,get_time,google_search,gemini_google_search,read_url,search_original]
 
     model_with_tools=main_model.bind_tools(tools)
 
+    total_tokens = 0
 
-    def call_model(state: MessagesState):
-        response = model_with_tools.invoke(state["messages"])
+
+    def call_model(state: State):
+        context = prepare_context(state, small_model, tools)
+        print(f"本次发送 {len(context.messages)} 条消息，"
+              f"估算输入 Token：{context.estimated_input_tokens}，"
+              f"已摘要前 {context.summarized_until} 条历史消息")
+        response = model_with_tools.invoke(context.messages)
+        usage=response.usage_metadata
+        global total_tokens
+        total_tokens += context.summary_tokens
+        if usage:
+            total_tokens += usage['total_tokens']
+            print(F"total tokens: {total_tokens}")
+        else:
+            print("接口未返回 Token 用量")
         return {
             "messages": [response],
+            "summary": context.summary,
+            "summarized_until": context.summarized_until,
         }
 
-    g=StateGraph(MessagesState)
+    g=StateGraph(State)
     g.add_node("model",call_model)
     g.add_node("tools",ToolNode(tools))
 
@@ -146,7 +163,11 @@ if __name__ == "__main__":
                 continue
 
             print("正在调用主模型……", flush=True)
-            result=app.invoke(inputs(question),config=config)
+            try:
+                result=app.invoke(inputs(question),config=config)
+            except ContextBudgetError as exc:
+                print(f"上下文准备失败：{exc}")
+                continue
 
             result["messages"][-1].pretty_print()
             # 创建会话记录，并更新最近聊天时间
@@ -184,8 +205,11 @@ if __name__ == "__main__":
                         "content": question,
                     },
                 ])
-                text=response.content.strip()
-                title=re.search(r"<thought>.*\s*</thought>(.*?)$",text,re.DOTALL)
+                try:
+                    title = response_text(response)
+                except ContextBudgetError as exc:
+                    print(f"标题生成失败，保留默认标题：{exc}")
+                    continue
                 with conn:
                     conn.execute("""
                                  UPDATE session
@@ -193,7 +217,7 @@ if __name__ == "__main__":
                                      title        = ?
                                  WHERE thread_id = ?
                                    AND title_source = 'pending'
-                                 """, (title.group(1), thread_id))
+                                 """, (title, thread_id))
 
 
     finally:

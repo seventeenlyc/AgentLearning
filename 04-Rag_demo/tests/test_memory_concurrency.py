@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from threading import Event
+from unittest.mock import patch
 
 import numpy as np
 from langchain_core.messages import AIMessage
@@ -22,12 +23,13 @@ from retriever import Retriever
 def agent_config():
     # 主入口包含交互循环，仅读取真实配置，避免启动模型或读取个人数据。
     tree = ast.parse((RAG_ROOT / "Agent" / "main.py").read_text(encoding="utf-8"))
-    for node in tree.body:
+    for node in ast.walk(tree):
         if isinstance(node, ast.Assign) and any(
             isinstance(target, ast.Name) and target.id == "config"
             for target in node.targets
         ):
-            return ast.literal_eval(node.value)
+            return eval(compile(ast.Expression(node.value), "main.py", "eval"),
+                        {"__builtins__": {}, "thread_id": "offline-test"})
     raise AssertionError("主入口缺少 config")
 
 
@@ -66,7 +68,8 @@ class MemoryConcurrencyTests(unittest.TestCase):
             entities=[], event_time=None, location=None,
         )
         memories = [dict(id=key, **semantic, metadata={}) for key in ("a", "b", "c")]
-        with tempfile.TemporaryDirectory() as directory:
+        # 本测试验证写入并发，不进行检索；避免加载无关的重排模型。
+        with tempfile.TemporaryDirectory() as directory, patch("retriever.CrossEncoder"):
             path = Path(directory) / "memories.json"
             path.write_text(json.dumps(memories), encoding="utf-8")
             ret = Retriever(path=str(path), model=Encoder(deletion_started))
