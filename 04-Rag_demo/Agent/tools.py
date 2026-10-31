@@ -1,4 +1,7 @@
 import os
+import subprocess
+from pathlib import Path
+from subprocess import SubprocessError
 from typing import Tuple
 
 import requests
@@ -9,6 +12,8 @@ from requests import HTTPError
 from serpapi import SerpApiClient
 from langgraph.prebuilt import ToolRuntime
 from retriever import Retriever
+
+PROJECT_ROOT = Path(__file__).parents[2]
 
 @tool
 def calc(a: int | float, b: int | float, op: str) -> int | float | None:
@@ -275,3 +280,68 @@ def search_original(query:str, *,get_k:int=5,runtime:ToolRuntime):
         if len(results) >= get_k:
             break
     return results
+
+def checkPath(path):
+    """检查相对路径是否在项目内"""
+    target=(PROJECT_ROOT/path).resolve()
+    if not target.is_relative_to(PROJECT_ROOT):
+        raise ValueError("只能访问项目目录内的路径")
+    return target
+
+@tool
+def read_file(path:str):
+    """
+    阅读项目内的 UTF-8 文件
+    :param path:项目相对路径。
+    :return:
+    """
+    target=checkPath(path)
+    return target.read_text(encoding="utf-8")
+
+@tool
+def list_dir(path:str="."):
+    """
+    列出项目内指定目录的内容
+    :param path: 项目的相对路径
+    :return:
+    """
+    target=checkPath(path)
+    return sorted(item_name for item_name in target.iterdir())
+
+@tool
+def pwsh(command: str) -> str:
+    """
+    执行 PowerShell7 指令，返回文本结果。(危险)
+    :param command: 输入的指令
+    :return:
+    """
+    if command.startswith("pwsh"):
+        command = command[len("pwsh"):].strip()
+        if command.startswith("-NoProfile"):
+            command = command[len("-NoProfile"):].strip()
+            if command.startswith("-Command"):
+                command = command[len("-Command"):].strip()
+    script = (
+        "[Console]::OutputEncoding = "
+        "[System.Text.UTF8Encoding]::new($false);\n"
+        + command.strip()
+    )
+
+    result = subprocess.run(
+        ["pwsh", "-NoProfile", "-Command", script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        cwd=".",
+    )
+
+    if result.returncode != 0:
+        raise subprocess.SubprocessError(result.stderr)
+
+    return result.stdout
+
+
+
+__all__=["calc","get_weather","get_time","build_memory_tools",
+         "google_search","gemini_google_search","read_url","search_original",
+         "pwsh","list_dir","read_file"]

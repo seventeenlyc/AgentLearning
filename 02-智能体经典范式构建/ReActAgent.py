@@ -98,12 +98,13 @@ class ReActAgent:
                     if tool_input.get('status')=='success' and tool_input.get('answer'):
                         print('*'*200)
                         print(tool_input.get('answer'),flush=True,end='')
-                        state.record_step(
-                            question,
-                            status="success",
-                            observation=self.obs,
-                            error=error,
-                        )
+                        if state is not None:
+                            state.record_step(
+                                question,
+                                status="success",
+                                observation=self.obs,
+                                error=error,
+                            )
                         result=self.reflection.reflect(state)
                         self.obs.append(result)
                         self.obs.append("success")

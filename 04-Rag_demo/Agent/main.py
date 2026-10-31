@@ -14,7 +14,7 @@ from Agent.memory_service import MemorySemantic,create_memory
 from Agent.memory_agent import memory_agent
 from Agent.State import State
 from Agent.context import ContextBudgetError, prepare_context, response_text
-from Agent.tools import calc,get_weather,build_memory_tools,get_time,google_search,gemini_google_search,read_url,search_original
+from Agent.tools import *
 from retriever import Retriever
 
 load_dotenv()
@@ -46,14 +46,15 @@ if __name__ == "__main__":
     }
     main_model = ChatOpenAI(model=os.getenv("LLM_MODEL"),
                        api_key=os.getenv("LLM_API_KEY"),
-                       base_url=os.getenv("BASE_URL"), timeout=30,max_retries=0)
+                       base_url=os.getenv("BASE_URL"), timeout=90,max_retries=2)
 
     small_model=ChatOpenAI(model=os.getenv("SMALL_MODEL"),
                            api_key=os.getenv("SMALL_API_KEY"),
                            base_url=os.getenv("SMALL_BASE_URL"))
     retriever = Retriever(path="../data/memories.json")
     add_memory,memory_operation=memory_agent(ret=retriever,model=main_model,config=config)
-    tools=[calc,get_weather,memory_operation,get_time,google_search,gemini_google_search,read_url,search_original]
+    tools=[calc,get_weather,memory_operation,get_time,google_search,
+           gemini_google_search,read_url,search_original,pwsh,list_dir,read_file]
 
     model_with_tools=main_model.bind_tools(tools)
 
@@ -82,7 +83,7 @@ if __name__ == "__main__":
 
     g=StateGraph(State)
     g.add_node("model",call_model)
-    g.add_node("tools",ToolNode(tools))
+    g.add_node("tools",ToolNode(tools,handle_tool_errors=True))
 
     g.add_edge(START,"model")
     g.add_conditional_edges("model",tools_condition)
