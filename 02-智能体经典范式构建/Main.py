@@ -17,5 +17,3 @@ if __name__ == '__main__':
     reflection=ref.reflect(state)
     print("*"*400)
     print(res)
-    print("*"*400)
-    print(reflection)

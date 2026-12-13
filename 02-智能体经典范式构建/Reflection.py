@@ -2,6 +2,9 @@ import ast
 import json
 import re
 from typing import Any, Dict, List
+
+from HelloAgentLLM import HelloAgentLLM
+from Planner import Planner
 from Prompt import REFLECTION_PROMPT_TEMPLATE
 from Memory import AgentState
 
@@ -113,3 +116,18 @@ class ReflectionAgent:
 
 
 __all__ = ["ReflectionAgent", "REFLECTION_PROMPT_TEMPLATE"]
+if __name__ == '__main__':
+    question="请你比较Gemini4Argon、Carbon、Hydrogen、Neon四款模型的各自侧重点与性能，给出使用的建议"
+    llm = HelloAgentLLM()
+    planer=Planner(llm)
+    state=AgentState()
+    ref=ReflectionAgent(llm)
+    plan=planer.planer(question)
+    state.plan=plan
+    state.task_id="001"
+    res=planer.solve(state,question,plan)
+    reflection=ref.reflect(state)
+    print("*"*400)
+    print(res)
+    print("*"*400)
+    print(reflection)
