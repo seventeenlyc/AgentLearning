@@ -6,7 +6,7 @@ load_dotenv()
 
 class Compacter:
     def __init__(self,llm:HelloAgentLLM=None):
-        self.compacter=HelloAgentLLM(model=os.getenv("COMPACTER_MODEL"))
+        self.compacter=HelloAgentLLM(model=os.getenv("ASTRAFLOW_MODEL"))
 
 
     def compact_message(self,observation:List,question:str)->str:

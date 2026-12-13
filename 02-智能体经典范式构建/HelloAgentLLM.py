@@ -11,9 +11,9 @@ class HelloAgentLLM:
         初始化客户端
         """
 
-        self.model=model or os.getenv("LLM_MODEL")
-        self.apikey=apikey or os.getenv("LLM_API_KEY")
-        self.base_url=base_url_ or os.getenv("BASE_URL")
+        self.model=model or os.getenv("ASTRAFLOW_MODEL")
+        self.apikey=apikey or os.getenv("ASTRAFLOW_API_KEY")
+        self.base_url=base_url_ or os.getenv("ASTRAFLOW_BASE_URL")
         self.timeout=timeout or int(os.getenv("LLM_TIMEOUT",60))
         if not all([self.model,self.apikey,self.base_url]):
             raise ValueError("模型ID、API密钥和服务地址必须被提供或在.env文件中定义。")
