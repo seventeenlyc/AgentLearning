@@ -4,7 +4,6 @@ import re
 from typing import Any, Dict, List
 
 from HelloAgentLLM import HelloAgentLLM
-from Planner import Planner
 from Prompt import REFLECTION_PROMPT_TEMPLATE
 from Memory import AgentState
 
@@ -115,19 +114,23 @@ class ReflectionAgent:
         }
 
 
-__all__ = ["ReflectionAgent", "REFLECTION_PROMPT_TEMPLATE"]
-if __name__ == '__main__':
-    question="请你比较Gemini4Argon、Carbon、Hydrogen、Neon四款模型的各自侧重点与性能，给出使用的建议"
-    llm = HelloAgentLLM()
-    planer=Planner(llm)
-    state=AgentState()
-    ref=ReflectionAgent(llm)
-    plan=planer.planer(question)
-    state.plan=plan
-    state.task_id="001"
-    res=planer.solve(state,question,plan)
-    reflection=ref.reflect(state)
-    print("*"*400)
-    print(res)
-    print("*"*400)
-    print(reflection)
+def main() -> None:
+    agent = ReflectionAgent(HelloAgentLLM())
+    task = "查询订单 A001 的实付金额。"
+    state = AgentState(task_id="demo", task=task, plan=[{"task": task}])
+    state.record_step(task, status="success", observation="订单 A001 实付 80 元。")
+
+    # 保持查询结果不变，先故意答错，再改正，观察反思结果是否随之改变。
+    for amount, expected in [(100, "needs_revision"), (80, "pass")]:
+        state.final_answer = f"订单 A001 实付 {amount} 元。"
+        print(f"\n查询结果为 80 元，待检查的回答为 {amount} 元。")
+        result = agent.reflect(state)
+        print(f"预期 {expected}，实际 {result['status']}")
+        if result["status"] != expected:
+            raise AssertionError(f"反思结果与预期不符：{result}")
+
+    print("测试通过，Reflection 识别了错误金额，也接受了修正后的回答。")
+
+
+if __name__ == "__main__":
+    main()
